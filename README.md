@@ -45,3 +45,17 @@
 | `app/db.py` | подключение к базе и создание схемы |
 | `tests/` | тесты; добавляйте свои |
 | `compose.yaml`, `Dockerfile` | запуск одной командой у себя; платформа их не запускает, но на этапе 8 проверяет, что они описывают сервис на порту 8000 и том для данных |
+
+## Сервис учёта автопарка
+
+Запуск: `docker compose up --build`, документация запросов: http://localhost:8000/docs.
+
+1. Загрузите файлы через `POST /import/{dataset}` в порядке: `vehicles`, `drivers`,
+   `waybills`, `fuel_norms`, `fuel_records`, `maintenance`.
+2. Справочники: `GET /vehicles`, `/drivers`, `/waybills` (и `/{id}`).
+3. Отчёты: `GET /reports/violations`, `/reports/fuel?year=2025&month=1`,
+   `/reports/maintenance-due?as_of=2025-06-30`, `/reports/utilization?year=2025&month=3`,
+   `/reports/drivers?year=2025&month=3`. Для CSV добавьте `format=csv`.
+
+Тесты правил и проверки строк, база не нужна:
+`pytest tests/test_rules.py tests/test_validation.py`
