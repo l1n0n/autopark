@@ -12,7 +12,8 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
-from app import db, imports
+from app import api, db, fuel, imports
+from app.errors import ApiError
 
 
 @asynccontextmanager
@@ -24,8 +25,21 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="Сервис кейса", lifespan=lifespan)
 
 
-def error(code: str, message: str) -> JSONResponse:
-    return JSONResponse({"error": {"code": code, "message": message}}, status_code=400)
+app.include_router(api.router)
+
+
+def error(code: str, message: str, status: int = 400) -> JSONResponse:
+    return JSONResponse({"error": {"code": code, "message": message}}, status_code=status)
+
+
+@app.exception_handler(ApiError)
+def api_error(_: Request, e: ApiError):
+    return error(e.code, e.message, e.status)
+
+
+@app.exception_handler(fuel.NormMissing)
+def norm_missing(_: Request, __: fuel.NormMissing):
+    return error("FUEL_NORM_MISSING", "Нет коэффициента нормы расхода", 422)
 
 
 @app.get("/health")

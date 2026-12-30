@@ -68,7 +68,7 @@ def import_file(dataset: str, raw: bytes) -> dict:
         if not values:
             continue
         total += 1
-        if len(values) != len(header):
+        if len(values) != len(header) or any("\x00" in v for v in values):
             errors.append({"row": line, "field": None, "code": "PARSE_ERROR"})
             continue
         source = dict(zip(header, (v.strip() for v in values)))
