@@ -1,11 +1,12 @@
-"""GET-эндпоинты: справочники и нарушения."""
-
+import csv
+import io
+import json
 import re
 from datetime import date
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Response
 
-from app import data, violations
+from app import data, reports, violations
 from app.errors import ApiError
 
 router = APIRouter()
@@ -116,13 +117,43 @@ def waybill(key: str):
     return card("waybills", key)
 
 
-@router.get("/reports/violations")
-def violations_report(request: Request):
+@router.get("/reports/{name}")
+def report(name: str, request: Request):
+    if name not in reports.COLUMNS:
+        raise ApiError(404, "NOT_FOUND", "Нет такого отчёта")
     q = request.query_params
-    kind = choice(q, "type", violations.TYPES)
-    start, end = period(q)
-    rows = [v for v in violations.find(data.Fleet(), kind)
-            if (not start or v["occurred_at"][:10] >= start.isoformat())
-            and (not end or v["occurred_at"][:10] <= end.isoformat())]
-    used = {k: q[k] for k in ("type", "from", "to") if k in q}
-    return {"report": "violations", "params": used, "rows": rows}
+    output = choice(q, "format", {"json", "csv"}) or "json"
+    if name == "violations":
+        kind = choice(q, "type", violations.TYPES)
+        start, end = period(q)
+        rows = [v for v in violations.find(data.Fleet(), kind)
+                if (not start or v["occurred_at"][:10] >= start.isoformat())
+                and (not end or v["occurred_at"][:10] <= end.isoformat())]
+        used = {k: q[k] for k in ("type", "from", "to") if k in q}
+    elif name == "maintenance-due":
+        as_of = day(q, "as_of", required=True)
+        rows = reports.maintenance_due(data.Fleet(), as_of)
+        used = {"as_of": as_of.isoformat()}
+    else:
+        year, month = integer(q, "year", 2000, 2100), integer(q, "month", 1, 12)
+        build = {"fuel": reports.fuel_report, "utilization": reports.utilization,
+                 "drivers": reports.drivers_report}[name]
+        rows = build(data.Fleet(), year, month)
+        used = {"year": year, "month": month}
+    if output == "json":
+        return {"report": name, "params": used, "rows": rows}
+    columns = reports.COLUMNS[name].split()
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(columns)
+    for row in rows:
+        writer.writerow([cell(row[c]) for c in columns])
+    return Response(buffer.getvalue(), media_type="text/csv; charset=utf-8")
+
+
+def cell(value):
+    if value is None:
+        return ""
+    if isinstance(value, (dict, bool)):
+        return json.dumps(value, ensure_ascii=False)
+    return value
